@@ -30,7 +30,7 @@ jobs:
           grep -q "\"version\": \"$version\"" package.json || { echo "::error::package.json is not $version"; exit 1; }
           grep -qx "version = \"$version\"" hello/Cargo.toml || { echo "::error::hello/Cargo.toml is not $version"; exit 1; }
       - run: cd hello && rustup toolchain install
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-deny@0.20.2,cargo-audit@0.22.2
       - run: cd hello && cargo deny check && cargo audit
