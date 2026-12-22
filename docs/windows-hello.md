@@ -178,6 +178,7 @@ The existing baseline: while gpg-agent's cache is warm, anything running as the 
 ## Release and supply chain
 
 - `.github/workflows/release.yml` runs on a `v*` tag, first checking that the tagged commit is on `main`.
+  It also runs on a `release/vX.Y.Z` branch before the tag is pushed, as a rehearsal: it builds and tests, and the jobs that publish or sign provenance are skipped.
 - A Linux job runs `cargo deny check` and `cargo audit`; a `windows-latest` job runs `cargo test`, builds `pass-env-hello.exe` twice in two folders and requires identical hashes (a reproducibility check), and uploads it with its SHA-256.
 - The toolchain is pinned (`hello/rust-toolchain.toml`), the CRT is linked statically, `/Brepro` removes linker timestamps and `--remap-path-prefix` removes local paths (`hello/build-release.ps1`), so the same commit gives the same SHA-256 with the same toolchain and MSVC linker; CI builds twice in two folders on the runner and compares. A build on another PC can differ when its Visual Studio linker version differs, so users verify releases by provenance, not by rebuilding.
 - A Linux job with read-only permissions pins that hash into `pass-env.ts` (`PINNED_HELPER_SHA256`, and `RELEASE_REPO`), checks the pin was applied exactly once, runs the tests, builds the binaries from the pinned file and writes `SHA256SUMS`.
