@@ -2,10 +2,15 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # A rehearsal: npm run release -- --push has the release commit checked
+    # here before its tag is public (RELEASING.md, "The check before the tag").
+    # verify, helper and build run; every job after them runs for a tag only,
+    # so a branch publishes nothing.
+    branches: ["release/v[0-9]+.[0-9]+.[0-9]+"]
 permissions:
   contents: read
-# Release artifacts are built only here, from a tag on main, and get SHA-256
-# sums and Sigstore build provenance. See docs/windows-hello.md.
+# Release artifacts are published only from here, from a tag on main, and get
+# SHA-256 sums and Sigstore build provenance. See docs/windows-hello.md.
 # Every job that publishes or holds a publishing credential runs in the
 # `release` environment: it waits for the owner's approval, and only `v*` tags
 # may deploy to it. Building and verifying run without waiting. See
@@ -22,10 +27,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The tag is on main and matches every version
+      - name: The tag is on main
+        if: github.ref_type == 'tag' # a release branch is checked before it reaches main
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
-          version="${GITHUB_REF_NAME#v}"
+      - name: The tag, or the release branch, matches every version
+        run: |
+          tag="${GITHUB_REF_NAME#release/}" # v1.2.0, from the tag or from release/v1.2.0
+          version="${tag#v}"
           grep -qx "const VERSION = \"$version\";" pass-env.ts || { echo "::error::pass-env.ts VERSION is not $version"; exit 1; }
           grep -q "\"version\": \"$version\"" package.json || { echo "::error::package.json is not $version"; exit 1; }
           grep -qx "version = \"$version\"" hello/Cargo.toml || { echo "::error::hello/Cargo.toml is not $version"; exit 1; }
@@ -125,6 +134,7 @@ jobs:
   # nothing but first-party actions and gh.
   publish:
     needs: [helper, build]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -165,7 +175,7 @@ jobs:
   # repository variable NPM_PUBLISH to true; see docs/publishing.md.
   npm:
     needs: publish
-    if: vars.NPM_PUBLISH == 'true'
+    if: github.ref_type == 'tag' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -203,7 +213,7 @@ jobs:
   # secret). On while the repository variable HOMEBREW_TAP is true.
   homebrew:
     needs: publish
-    if: vars.HOMEBREW_TAP == 'true'
+    if: github.ref_type == 'tag' && vars.HOMEBREW_TAP == 'true'
     runs-on: ubuntu-24.04
     environment: release
     steps:

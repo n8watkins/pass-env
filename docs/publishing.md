@@ -23,6 +23,8 @@ The `verify`, `helper` and `build` jobs are not in it, so they run as soon as th
 
 1. On an up-to-date `main`, preview with `npm run release -- --dry-run`, then run `npm run release -- --push`.
    release-kit picks the version from the Conventional Commits since the last tag, bumps it in `package.json`, `pass-env.ts` (`const VERSION`), `hello/Cargo.toml` and `hello/Cargo.lock` (`.release.json`), writes the `CHANGELOG.md` section, and lands the release commit and tag through a release pull request (main is protected).
+   Before that, the release workflow runs on the release commit's `release/vX.Y.Z` branch as a rehearsal: `verify`, `helper` and `build` only, so nothing is published and nothing waits for approval.
+   If it fails, nothing is tagged.
 2. The tag starts the release workflow: it checks the tag is on `main` and the versions match, and builds and tests everything.
 3. The run then pauses, shown as "Waiting", until the owner approves it (GitHub also emails the reviewer).
    Open the run (Actions, Release, the run for the tag, or the link in the email), click **Review deployments**, tick `release`, and click **Approve and deploy**.
