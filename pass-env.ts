@@ -1,6 +1,10 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null
 // pass-env: give programs and coding agents secrets from `pass` without
 // showing them. Fork of misty-step/mistystack's bin/pass-env.ts (MIT).
+//
+// The options above stop Bun from loading .env files, bunfig.toml and
+// tsconfig.json from the folder you are in; the last two can run code there.
+// The binaries get the same from the build script in package.json.
 
 import { dlopen, FFIType, ptr, type FFIFunction } from "bun:ffi";
 import { spawn } from "node:child_process";
@@ -1853,7 +1857,7 @@ let libcCache: Libc | undefined;
 
 function libc(): Libc {
 	if (libcCache) return libcCache;
-	const libraries = process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib"] : ["libc.so.6", "libutil.so.1", "libc.so"];
+	const libraries = process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib"] : ["libc.so.6", "libutil.so.1"];
 	const load = <T extends Record<string, FFIFunction>>(symbols: T) => {
 		for (const library of libraries) {
 			try {

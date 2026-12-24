@@ -71,6 +71,7 @@ gh attestation verify ~/.local/bin/pass-env --repo n8watkins/pass-env --source-r
 ```
 
 With [Bun](https://bun.sh) 1.4.4 or later you can run the script instead: download `pass-env.ts` from a release (attested the same way) or from `main` (latest, not attested) to `~/.local/bin/pass-env` and `chmod +x` it.
+Start it as `pass-env`, not with `bun` in front: its first line tells Bun to ignore the `.env` files, `bunfig.toml` and `tsconfig.json` of the folder you are in, and the last two can run code.
 
 </details>
 
@@ -296,7 +297,7 @@ pass-env sets ordinary environment variables, so anything that reads them works 
 | Setup | Works? | Notes |
 | --- | --- | --- |
 | Next.js, Vite | Yes | Real environment variables win over `.env` files, so no code changes. Browser-visible values (`NEXT_PUBLIC_*`, `VITE_*`) are public by design; keep them in a normal `.env` |
-| Node, Bun, Python, Go, Ruby, Rust | Yes | |
+| Node, Bun, Python, Go, Ruby, Rust | Yes | pass-env does not load `.env` files for them; a program that needs one loads it itself (Node: `--env-file=.env`) |
 | Prisma, Drizzle, Convex, Supabase and other CLIs | Yes | Run them through `pass-env run` |
 | Cloudflare Workers (`wrangler dev`) | One setting | Wrangler reads `.dev.vars`, not the environment. Delete `.dev.vars` and run `CLOUDFLARE_INCLUDE_PROCESS_ENV=true pass-env run -- npx wrangler dev` |
 | Docker | With flags | Name the variables: `pass-env run -- docker run -e STRIPE_SECRET_KEY image` |
@@ -527,12 +528,12 @@ Errors are one line, start with a code, and never include secret values or GPG o
 ## Tests
 
 ```sh
-bun test           # 109 tests with a fake pass, gpg, clipboard and Windows Hello helper, including real-terminal tests
+bun test           # with a fake pass, gpg, clipboard and Windows Hello helper, including real-terminal tests
 ./demo/e2e.sh      # walk-through against real pass and GPG in a temp folder, including import, --remove, scrub, its scan history and Hello unlock
 cd hello && cargo test   # the Windows helper's blob format and crypto (runs on Linux too)
 ```
 
-Set `PASS_ENV_BIN=path/to/binary` to run both against a compiled binary.
+Set `PASS_ENV_BIN=path/to/binary` to run both against a compiled binary, made with `bun run build --outfile path/to/binary`.
 CI does this on every push.
 
 The maintainer's own pending steps (machine setup and the Windows Hello manual test) are in [OWNER-TODO.md](OWNER-TODO.md).

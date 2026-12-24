@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ReadStream as TtyReadStream } from "node:tty";
 
+// The script is started by its first line, as an installed copy is.
 // PASS_ENV_BIN runs the whole suite against a compiled binary instead.
 const cli = process.env.PASS_ENV_BIN ? resolve(process.env.PASS_ENV_BIN) : join(import.meta.dir, "pass-env.ts");
-const launcher = process.env.PASS_ENV_BIN ? [cli] : [process.execPath, cli];
+const launcher = [cli];
 const roots: string[] = [];
 type Fixture = { root: string; store: string; env: NodeJS.ProcessEnv; calls: string };
 
@@ -23,12 +24,14 @@ function fixture(entries: Record<string, string | Uint8Array> = { token: "synthe
 	const calls = join(root, "pass-called");
 	mkdirSync(store);
 	mkdirSync(bin);
+	symlinkSync(process.execPath, join(bin, "bun")); // the scripts' first line looks it up
 	for (const [name, value] of Object.entries(entries)) {
 		const file = join(store, `${name}.gpg`);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, value);
 	}
-	writeFileSync(join(bin, "pass"), `#!${process.execPath}
+	// Like the real one, it takes nothing from the current folder.
+	writeFileSync(join(bin, "pass"), `#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 const args = process.argv.slice(2);
@@ -304,6 +307,21 @@ setTimeout(() => { fs.writeFileSync(${JSON.stringify(count)}, String(n)); proces
 		term.stdin!.write("\x03");
 		await new Promise((done) => term.once("exit", done));
 		expect(readFileSync(count, "utf8")).toBe("1");
+	});
+
+	// Being in a cloned repo's folder must not let that repo run code or steer pass-env.
+	test("ignores bunfig.toml, tsconfig.json and .env files in the folder", () => {
+		const files = fixture();
+		const ran = join(files.root, "folder-code-ran");
+		writeFileSync(join(files.root, "code.js"), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "");`);
+		writeFileSync(join(files.root, "bunfig.toml"), 'preload = ["./code.js"]\n');
+		writeFileSync(join(files.root, "tsconfig.json"), '{ "compilerOptions": { "paths": { "*": ["./code.js"] } } }\n');
+		writeFileSync(join(files.root, ".env"), "PLAINTEXT=from-the-folder\nPASSWORD_STORE_DIR=elsewhere\n");
+		delete files.env.PASSWORD_STORE_DIR; // the default, ~/.password-store, is the same store
+		expect(invoke(files, ["list"]).stdout).toBe("token\n");
+		const result = invoke(files, ["run", "-e", "TOKEN=token", "--", "sh", "-c", 'echo "${PLAINTEXT-not set}, ${#TOKEN} characters"']);
+		expect(result.stdout).toBe("not set, 15 characters\n");
+		expect(existsSync(ran)).toBe(false);
 	});
 });
 
@@ -1120,9 +1138,10 @@ describe("doctor", () => {
 
 	test("fails when pass and gpg are missing, and on a WSL store under /mnt", () => {
 		const files = healthy();
-		const empty = join(files.root, "empty-bin");
-		mkdirSync(empty);
-		files.env.PATH = empty;
+		const bunOnly = join(files.root, "bun-only");
+		mkdirSync(bunOnly);
+		symlinkSync(process.execPath, join(bunOnly, "bun"));
+		files.env.PATH = bunOnly;
 		files.env.WSL_DISTRO_NAME = "synthetic";
 		files.env.PASSWORD_STORE_DIR = "/mnt/c/Users/synthetic/store";
 		const result = invoke(files, ["doctor"]);

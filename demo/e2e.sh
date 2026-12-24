@@ -4,9 +4,10 @@
 # Needs: bun, gpg, pass, script (util-linux).
 set -uo pipefail
 
-cli="$(cd "$(dirname "$0")/.." && pwd)/pass-env.ts"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+# The script, started by its first line as an installed copy is.
 # PASS_ENV_BIN runs the same walk-through with a compiled binary.
-bin="${PASS_ENV_BIN:+$(cd "$(dirname "$PASS_ENV_BIN")" && pwd)/$(basename "$PASS_ENV_BIN")}"
+cli="$(realpath "${PASS_ENV_BIN:-$repo/pass-env.ts}")"
 work=$(mktemp -d)
 export GNUPGHOME="$work/gnupg" PASSWORD_STORE_DIR="$work/store"
 trap 'gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$work"' EXIT
@@ -17,7 +18,7 @@ gpg --batch -q --pinentry-mode loopback --passphrase demo-pass --quick-gen-key d
 pass init demo@example.invalid >/dev/null
 gpgconf --kill gpg-agent # start locked
 cd "$work"
-pe() { if [ -n "$bin" ]; then "$bin" "$@"; else bun "$cli" "$@"; fi; }
+pe() { "$cli" "$@"; }
 step() { printf '\n== %s\n' "$1"; }
 failures=0
 expect() { # expect <description> <actual> <expected>
@@ -56,9 +57,9 @@ expect "run masks stdout and stderr" "$out" "$(printf 'stdout ***\nstderr ***')"
 expect "pipe masks the value it sent" "$(pe pipe app/STRIPE_SECRET_KEY -- cat)" "***"
 pe run --no-mask -- sh -c 'printf %s "$STRIPE_SECRET_KEY"' </dev/null >/dev/null 2>&1
 expect "--no-mask without a terminal (an agent) is refused" "$?" 2
-out=$({ sleep 1; printf 'y\r'; sleep 1; } | script -qec "$(if [ -n "$bin" ]; then printf '%q' "$bin"; else printf 'bun %q' "$cli"; fi) run --no-mask -- sh -c 'printf \"%s\" \"\$STRIPE_SECRET_KEY\"'" /dev/null | tr -d '\r')
+out=$({ sleep 1; printf 'y\r'; sleep 1; } | script -qec "$(printf '%q' "$cli") run --no-mask -- sh -c 'printf \"%s\" \"\$STRIPE_SECRET_KEY\"'" /dev/null | tr -d '\r')
 expect "--no-mask at a terminal asks, then shows it" "$(printf '%s' "$out" | tr '\n' ' ' | grep -c 'unmasked.*sk_test_synthetic')" 1
-out=$(script -qec "$(if [ -n "$bin" ]; then printf '%q' "$bin"; else printf 'bun %q' "$cli"; fi) run -- sh -c 'test -t 1 && printf \"tty \\033[32m%s\\033[0m\" \"\$STRIPE_SECRET_KEY\"'" /dev/null </dev/null)
+out=$(script -qec "$(printf '%q' "$cli") run -- sh -c 'test -t 1 && printf \"tty \\033[32m%s\\033[0m\" \"\$STRIPE_SECRET_KEY\"'" /dev/null </dev/null)
 expect "in a terminal the command still has one (colors kept), and the value is masked" "$out" "$(printf 'tty \033[32m***\033[0m')"
 step "pass still shows entries normally to the human"
 pass show app/STRIPE_SECRET_KEY | head -c 8; echo "..."
@@ -156,7 +157,6 @@ expect "the history file is readable only by you" "$(bun -e 'console.log((requir
 expect "the history file holds no secret" "$(secrets_in "$state")" 0
 
 step "Windows Hello unlock with the fake helper (no Windows needed; real GPG)"
-repo="$(dirname "$cli")"
 # gpg-agent starts pinentry with its own environment, so wrap the fake one.
 printf '#!/bin/sh\nFAKE_PIN=${FAKE_PIN:-demo-pass} exec %s/demo/fake-pinentry.sh "$@"\n' "$repo" > "$work/pinentry"
 chmod +x "$work/pinentry"
@@ -164,8 +164,7 @@ printf 'allow-loopback-pinentry\npinentry-program %s\n' "$work/pinentry" > "$GNU
 export PASS_ENV_HELLO_HELPER="$repo/demo/fake-hello-helper.ts" PASS_ENV_HELLO_HELPER_UNPINNED=1 PASS_ENV_PINENTRY="$work/pinentry" XDG_CONFIG_HOME="$work/config" WSL_DISTRO_NAME=e2e
 unset SSH_CONNECTION SSH_TTY
 # Runs pass-env in a pseudo-terminal, as a person would; output is kept for the leak check.
-if [ -n "$bin" ]; then pe_cmd=("$bin"); else pe_cmd=(bun "$cli"); fi
-in_tty() { script -qec "$(printf '%q ' "${pe_cmd[@]}" "$@")" /dev/null </dev/null | tr -d '\r' | tee -a "$work/hello.log"; }
+in_tty() { script -qec "$(printf '%q ' "$cli" "$@")" /dev/null </dev/null | tr -d '\r' | tee -a "$work/hello.log"; }
 locked() { gpgconf --kill gpg-agent; }
 is_unlocked() { gpg --batch --pinentry-mode error -d "$PASSWORD_STORE_DIR/app/AUTH_SECRET.gpg" >/dev/null 2>&1 && echo yes || echo no; }
 locked

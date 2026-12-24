@@ -113,7 +113,7 @@ jobs:
       - name: Build standalone binaries from the pinned script
         run: |
           for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
-            bun build --compile --target="bun-$target" pass-env.ts --outfile "dist/pass-env-$target"
+            bun run build --target="bun-$target" --outfile "dist/pass-env-$target"
           done
           cp pass-env.ts dist/pass-env.ts
       - name: Test the linux-x64 binary like the script

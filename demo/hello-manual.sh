@@ -20,7 +20,7 @@ localappdata=$(wslpath -u "$(cd /mnt/c && cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>
 work=$(mktemp -d)
 helper_dir="$localappdata/pass-env-manual-test-$$"
 key="pass-env-manual-test-$$"
-pe=(bun "$repo/pass-env.ts")
+pe=("$repo/pass-env.ts")
 cleanup() {
 	PASS_ENV_HELLO_TEST_DIR="$helper_dir" PASS_ENV_HELLO_KEY="$key" "${pe[@]}" hello forget >/dev/null 2>&1 </dev/tty
 	gpgconf --kill gpg-agent 2>/dev/null

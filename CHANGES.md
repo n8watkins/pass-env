@@ -20,6 +20,10 @@ The first commit in this repository is that file unchanged.
 - **Multi-line values gained a newline.**
   Values were always stored with a newline added, so a `multiline:` value without one came back changed.
   Piped `set` input with several lines, and multi-line values from `import`, are now stored exactly.
+- **The folder you are in could run code.**
+  Before a program starts, Bun reads the current folder's `.env` files, `bunfig.toml` and, for a script, `tsconfig.json`, and the last two can name code to run.
+  pass-env, as a script or a binary, now starts without them, so a repository you cloned cannot run its code or change pass-env's settings that way.
+  Values in a plaintext `.env` therefore no longer reach `run`'s command by way of pass-env: Next.js and Vite load that file themselves, and Node does with `--env-file=.env`.
 
 ## Added
 
