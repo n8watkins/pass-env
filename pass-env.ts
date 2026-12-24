@@ -1,6 +1,10 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null
 // pass-env: give programs and coding agents secrets from `pass` without
 // showing them. Fork of misty-step/mistystack's bin/pass-env.ts (MIT).
+//
+// The options above stop Bun from loading .env files, bunfig.toml and
+// tsconfig.json from the folder you are in; the last two can run code there.
+// The binaries get the same from the build script in package.json.
 
 import { dlopen, FFIType, ptr, type FFIFunction } from "bun:ffi";
 import { spawn } from "node:child_process";
@@ -1853,7 +1857,7 @@ let libcCache: Libc | undefined;
 
 function libc(): Libc {
 	if (libcCache) return libcCache;
-	const libraries = process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib"] : ["libc.so.6", "libutil.so.1", "libc.so"];
+	const libraries = process.platform === "darwin" ? ["/usr/lib/libSystem.B.dylib"] : ["libc.so.6", "libutil.so.1"];
 	const load = <T extends Record<string, FFIFunction>>(symbols: T) => {
 		for (const library of libraries) {
 			try {
@@ -2178,12 +2182,19 @@ function exampleValues(directory: string): Map<string, string> {
 	return values;
 }
 
-function git(directory: string, args: string[]): number | undefined {
+// The folder's own git settings can name programs for git to run: a file watcher,
+// or whatever fetches a file missing from the clone. No question here needs either.
+// Git before 2.45 may not know GIT_NO_LAZY_FETCH, so the other two close that route
+// as well. The spaces matter: a folder's alias could serve a one-word protocol, or "".
+function git(directory: string, args: string[]) {
 	if (!Bun.which("git")) return undefined;
-	return Bun.spawnSync({ cmd: ["git", ...args], cwd: directory, stdout: "ignore", stderr: "ignore" }).exitCode;
+	return Bun.spawnSync({
+		cmd: ["git", "-c", "core.fsmonitor=false", "-c", "fetch.bundleURI=", ...args], cwd: directory,
+		env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "no such protocol" }, stdout: "pipe", stderr: "ignore",
+	});
 }
 
-const gitTracked = (path: string) => git(dirname(path), ["ls-files", "--error-unmatch", "--", basename(path)]) === 0;
+const gitTracked = (path: string) => git(dirname(path), ["ls-files", "--error-unmatch", "--", basename(path)])?.exitCode === 0;
 
 function publicSecretWarning(item: Planned): string {
 	return `${item.name} looks like a secret, but public names are built into the browser bundle. If it holds a real key: rotate it, delete this line, and use it only on the server under a name without the public prefix`;
@@ -2217,9 +2228,8 @@ const shown = (path: string) => relative(process.cwd(), path) || ".";
 
 // Where .gitignore rules hide the file: "pattern (source)", or undefined.
 function gitIgnoreRule(path: string): string | undefined {
-	if (!Bun.which("git")) return undefined;
-	const result = Bun.spawnSync({ cmd: ["git", "check-ignore", "-v", "--", basename(path)], cwd: dirname(path), stdout: "pipe", stderr: "ignore" });
-	if (result.exitCode !== 0) return undefined;
+	const result = git(dirname(path), ["check-ignore", "-v", "--", basename(path)]);
+	if (result?.exitCode !== 0) return undefined;
 	// With -v, a matching !pattern is reported too; it means "not ignored".
 	const match = /^(.+?):\d+:(.*)\t/.exec(result.stdout.toString());
 	if (match?.[2].startsWith("!")) return undefined;
@@ -2480,7 +2490,7 @@ function folderChecks(): Check[] {
 		&& name !== DEFAULT_FILE && !/\.(example|sample|template|dist)$/.test(name)
 		&& lstatSync(name).isFile()).sort();
 	const examples = exampleValues(".");
-	const repository = git(".", ["rev-parse", "--is-inside-work-tree"]) === 0;
+	const repository = git(".", ["rev-parse", "--is-inside-work-tree"])?.exitCode === 0;
 	for (const name of plaintext) {
 		let items: Planned[];
 		try {

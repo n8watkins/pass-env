@@ -21,7 +21,7 @@ jobs:
       - run: ./demo/e2e.sh
       - name: Compiled binary behaves like the script
         run: |
-          bun build --compile pass-env.ts --outfile dist/pass-env
+          bun run build --outfile dist/pass-env
           PASS_ENV_BIN=dist/pass-env bun test
           PASS_ENV_BIN=dist/pass-env ./demo/e2e.sh
 
@@ -39,7 +39,7 @@ jobs:
       - run: bun test -t "^(output masking|run|pipe) "
       - name: Compiled binary
         run: |
-          bun build --compile pass-env.ts --outfile dist/pass-env
+          bun run build --outfile dist/pass-env
           PASS_ENV_BIN=dist/pass-env bun test -t "^(output masking|run|pipe) "
 
   helper-linux:

@@ -30,6 +30,7 @@
     "ai-agents"
   ],
   "scripts": {
+    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --no-compile-autoload-tsconfig pass-env.ts",
     "test": "bun test",
     "e2e": "./demo/e2e.sh",
     "release": "release-kit release",

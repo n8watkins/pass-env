@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ReadStream as TtyReadStream } from "node:tty";
 
+// The script is started by its first line, as an installed copy is.
 // PASS_ENV_BIN runs the whole suite against a compiled binary instead.
 const cli = process.env.PASS_ENV_BIN ? resolve(process.env.PASS_ENV_BIN) : join(import.meta.dir, "pass-env.ts");
-const launcher = process.env.PASS_ENV_BIN ? [cli] : [process.execPath, cli];
+const launcher = [cli];
 const roots: string[] = [];
 type Fixture = { root: string; store: string; env: NodeJS.ProcessEnv; calls: string };
 
@@ -23,12 +24,14 @@ function fixture(entries: Record<string, string | Uint8Array> = { token: "synthe
 	const calls = join(root, "pass-called");
 	mkdirSync(store);
 	mkdirSync(bin);
+	symlinkSync(process.execPath, join(bin, "bun")); // the scripts' first line looks it up
 	for (const [name, value] of Object.entries(entries)) {
 		const file = join(store, `${name}.gpg`);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, value);
 	}
-	writeFileSync(join(bin, "pass"), `#!${process.execPath}
+	// Like the real one, it takes nothing from the current folder.
+	writeFileSync(join(bin, "pass"), `#!/usr/bin/env -S bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 const args = process.argv.slice(2);
@@ -304,6 +307,21 @@ setTimeout(() => { fs.writeFileSync(${JSON.stringify(count)}, String(n)); proces
 		term.stdin!.write("\x03");
 		await new Promise((done) => term.once("exit", done));
 		expect(readFileSync(count, "utf8")).toBe("1");
+	});
+
+	// Being in a cloned repo's folder must not let that repo run code or steer pass-env.
+	test("ignores bunfig.toml, tsconfig.json and .env files in the folder", () => {
+		const files = fixture();
+		const ran = join(files.root, "folder-code-ran");
+		writeFileSync(join(files.root, "code.js"), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "");`);
+		writeFileSync(join(files.root, "bunfig.toml"), 'preload = ["./code.js"]\n');
+		writeFileSync(join(files.root, "tsconfig.json"), '{ "compilerOptions": { "paths": { "*": ["./code.js"] } } }\n');
+		writeFileSync(join(files.root, ".env"), "PLAINTEXT=from-the-folder\nPASSWORD_STORE_DIR=elsewhere\n");
+		delete files.env.PASSWORD_STORE_DIR; // the default, ~/.password-store, is the same store
+		expect(invoke(files, ["list"]).stdout).toBe("token\n");
+		const result = invoke(files, ["run", "-e", "TOKEN=token", "--", "sh", "-c", 'echo "${PLAINTEXT-not set}, ${#TOKEN} characters"']);
+		expect(result.stdout).toBe("not set, 15 characters\n");
+		expect(existsSync(ran)).toBe(false);
 	});
 });
 
@@ -1100,6 +1118,40 @@ describe("doctor", () => {
 		expect(existsSync(files.calls)).toBe(false);
 	});
 
+	// A folder's own git settings can name a file watcher for git to run and, for
+	// fetching a file missing from the clone, a remote's program, a password helper
+	// or a protocol. GIT_NO_LAZY_FETCH stops all but the first where git knows it.
+	test.skipIf(!Bun.which("git"))("runs no program named in the folder's git settings, and neither does import", () => {
+		const files = healthy();
+		const ran = join(files.root, "folder-code-ran");
+		const program = join(files.root, "program");
+		writeFileSync(program, `#!/bin/sh\necho "$@" >> '${ran}'\nexit 1\n`, { mode: 0o700 });
+		writeFileSync(join(files.root, ".env.local"), "API_TOKEN=synthetic-plaintext\n");
+		writeFileSync(join(files.root, ".gitignore"), ".env.local\n");
+		const git = (...args: string[]) => {
+			const result = spawnSync("git", args, { cwd: files.root, env: files.env, encoding: "utf8" });
+			expect(result.status).toBe(0);
+			return result.stdout.trim();
+		};
+		git("init", "-q");
+		git("add", ".gitignore");
+		// Tracked but absent, from the folder and from git's own storage.
+		git("update-index", "--skip-worktree", ".gitignore");
+		const blob = git("rev-parse", ":.gitignore");
+		rmSync(join(files.root, ".gitignore"));
+		rmSync(join(files.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+		for (const [name, value] of [
+			["core.fsmonitor", program],
+			["core.repositoryFormatVersion", "1"], ["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"],
+			["remote.origin.url", files.root], ["remote.origin.uploadpack", program],
+			["fetch.bundleURI", "https://127.0.0.1:1/"], ["http.proxy", "http://user@127.0.0.1:1"], ["credential.helper", `!${program}`],
+			["remote.other.promisor", "true"], ["remote.other.url", files.root], ["remote.other.vcs", ""], ["alias.remote-", `!${program}`],
+		]) git("config", name, value);
+		expect(invoke(files, ["doctor"]).stdout).toContain(".env.local holds 1 plaintext value");
+		expect(invoke(files, ["import", ".env.local", "--prefix", "app", "--dry-run"]).status).toBe(0);
+		expect(existsSync(ran) ? readFileSync(ran, "utf8") : "").toBe("");
+	});
+
 	test("fails on a missing store, .gpg-id, private key, or prompt program", () => {
 		const files = healthy();
 		writeFileSync(join(files.env.GNUPGHOME!, "gpg-agent.conf"), "pinentry-program /nonexistent/pinentry\n");
@@ -1120,9 +1172,10 @@ describe("doctor", () => {
 
 	test("fails when pass and gpg are missing, and on a WSL store under /mnt", () => {
 		const files = healthy();
-		const empty = join(files.root, "empty-bin");
-		mkdirSync(empty);
-		files.env.PATH = empty;
+		const bunOnly = join(files.root, "bun-only");
+		mkdirSync(bunOnly);
+		symlinkSync(process.execPath, join(bunOnly, "bun"));
+		files.env.PATH = bunOnly;
 		files.env.WSL_DISTRO_NAME = "synthetic";
 		files.env.PASSWORD_STORE_DIR = "/mnt/c/Users/synthetic/store";
 		const result = invoke(files, ["doctor"]);
