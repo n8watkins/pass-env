@@ -1118,6 +1118,40 @@ describe("doctor", () => {
 		expect(existsSync(files.calls)).toBe(false);
 	});
 
+	// A folder's own git settings can name a file watcher for git to run and, for
+	// fetching a file missing from the clone, a remote's program, a password helper
+	// or a protocol. GIT_NO_LAZY_FETCH stops all but the first where git knows it.
+	test.skipIf(!Bun.which("git"))("runs no program named in the folder's git settings, and neither does import", () => {
+		const files = healthy();
+		const ran = join(files.root, "folder-code-ran");
+		const program = join(files.root, "program");
+		writeFileSync(program, `#!/bin/sh\necho "$@" >> '${ran}'\nexit 1\n`, { mode: 0o700 });
+		writeFileSync(join(files.root, ".env.local"), "API_TOKEN=synthetic-plaintext\n");
+		writeFileSync(join(files.root, ".gitignore"), ".env.local\n");
+		const git = (...args: string[]) => {
+			const result = spawnSync("git", args, { cwd: files.root, env: files.env, encoding: "utf8" });
+			expect(result.status).toBe(0);
+			return result.stdout.trim();
+		};
+		git("init", "-q");
+		git("add", ".gitignore");
+		// Tracked but absent, from the folder and from git's own storage.
+		git("update-index", "--skip-worktree", ".gitignore");
+		const blob = git("rev-parse", ":.gitignore");
+		rmSync(join(files.root, ".gitignore"));
+		rmSync(join(files.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+		for (const [name, value] of [
+			["core.fsmonitor", program],
+			["core.repositoryFormatVersion", "1"], ["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"],
+			["remote.origin.url", files.root], ["remote.origin.uploadpack", program],
+			["fetch.bundleURI", "https://127.0.0.1:1/"], ["http.proxy", "http://user@127.0.0.1:1"], ["credential.helper", `!${program}`],
+			["remote.other.promisor", "true"], ["remote.other.url", files.root], ["remote.other.vcs", ""], ["alias.remote-", `!${program}`],
+		]) git("config", name, value);
+		expect(invoke(files, ["doctor"]).stdout).toContain(".env.local holds 1 plaintext value");
+		expect(invoke(files, ["import", ".env.local", "--prefix", "app", "--dry-run"]).status).toBe(0);
+		expect(existsSync(ran) ? readFileSync(ran, "utf8") : "").toBe("");
+	});
+
 	test("fails on a missing store, .gpg-id, private key, or prompt program", () => {
 		const files = healthy();
 		writeFileSync(join(files.env.GNUPGHOME!, "gpg-agent.conf"), "pinentry-program /nonexistent/pinentry\n");

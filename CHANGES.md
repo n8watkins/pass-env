@@ -24,6 +24,7 @@ The first commit in this repository is that file unchanged.
   Before a program starts, Bun reads the current folder's `.env` files, `bunfig.toml` and, for a script, `tsconfig.json`, and the last two can name code to run.
   pass-env, as a script or a binary, now starts without them, so a repository you cloned cannot run its code or change pass-env's settings that way.
   Values in a plaintext `.env` therefore no longer reach `run`'s command by way of pass-env: Next.js and Vite load that file themselves, and Node does with `--env-file=.env`.
+  `doctor` and `import` also no longer start programs that the folder's git settings name.
 
 ## Added
 
