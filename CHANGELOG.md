@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 - 2026-12-24
+
+Please update: until now, a folder you cloned could run its own code when you started pass-env in it. If you kept settings in a plaintext .env, pass-env no longer passes them on: Next.js and Vite load that file themselves, and for Node use pass-env run -- node --env-file=.env.
+
+### New
+
+- Doctor reminds you to test-restore your backup every 6 months ([#23](https://github.com/n8watkins/pass-env/pull/23))
+
+### Safer
+
+- Pass-env no longer runs code or loads .env files from the folder you are in ([#37](https://github.com/n8watkins/pass-env/pull/37))
+
 ## 1.5.0 - 2026-11-10
 
 ### New
